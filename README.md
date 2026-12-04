@@ -81,16 +81,19 @@ Version list filters (`--platform`, `--state`, `--version`, and `--version-id`) 
 
 Mutation previews and audit records are stored in `~/Library/Application Support/AppDabCLI/dab-audit.sqlite`.
 
-## TestFlight builds and screenshot feedback
+## TestFlight builds and feedback
 
 ```sh
 dab builds list --account-id ACCOUNT_ID --app-id APP_ID --sort version
 dab builds get --account-id ACCOUNT_ID --build-id BUILD_ID
 dab testflight feedback list --account-id ACCOUNT_ID --app-id APP_ID
 dab testflight feedback get --account-id ACCOUNT_ID --submission-id SUBMISSION_ID
+dab testflight crashes list --account-id ACCOUNT_ID --app-id APP_ID
+dab testflight crashes get --account-id ACCOUNT_ID --app-id APP_ID --submission-id SUBMISSION_ID
+dab testflight crashes log --account-id ACCOUNT_ID --app-id APP_ID --submission-id SUBMISSION_ID
 ```
 
-Builds are ordered by newest upload by default. Use `--sort version` for descending prerelease versions and build numbers. Pass `--format json` to get all build details and screenshot attachment metadata.
+Builds are ordered by newest upload by default. Use `--sort version` for descending prerelease versions and build numbers. Pass `--format json` to get structured build details, submission metadata, or crash log text.
 
 ## Beta groups and TestFlight writes
 

@@ -90,6 +90,73 @@ struct TestFlightCommandTests {
         #expect(result.standardError.isEmpty)
     }
 
+    @Test func crashCommandsUseTheProvidedAccountAndApp() async throws {
+        let provider = TestFlightCLIProvider()
+        let runner = makeRunner(provider)
+        let scope = ["--account-id", "crash-account", "--app-id", "crash-app"]
+        let path = ["testflight", "crashes"]
+        let list = await runner.run(arguments: path + ["list"] + scope + ["--cursor", "current", "--limit", "2"])
+        let detail = await runner.run(arguments: path + ["get"] + scope + ["--submission-id", "report-1", "--format", "json"])
+        let logArguments = path + ["log"] + scope + ["--submission-id", "report-1"]
+        let log = await runner.run(arguments: logArguments)
+        let logJSON = await runner.run(arguments: logArguments + ["--format", "json"])
+        let missingLog = await runner.run(arguments: path + ["log"] + scope + ["--submission-id", "report-2"])
+        let detailEnvelope = try #require(JSONSerialization.jsonObject(with: Data(detail.standardOutput.utf8)) as? [String: Any])
+        let detailData = try #require(detailEnvelope["data"] as? [String: Any])
+        let report = try #require(detailData["submission"] as? [String: Any])
+
+        #expect(list.exitCode == 0)
+        #expect(list.standardOutput.contains("report-1"))
+        #expect(list.standardOutput.contains("--cursor next-crash"))
+        #expect(detail.exitCode == 0)
+        #expect(detailEnvelope["action"] as? String == "get_testflight_crash_feedback")
+        #expect(report["id"] as? String == "report-1")
+        #expect(log.exitCode == 0)
+        #expect(log.standardOutput == "Process: Example\nThread 0 �")
+        #expect(logJSON.exitCode == 0)
+        let logEnvelope = try #require(JSONSerialization.jsonObject(with: Data(logJSON.standardOutput.utf8)) as? [String: Any])
+        let logData = try #require(logEnvelope["data"] as? [String: Any])
+        #expect(logEnvelope["action"] as? String == "get_testflight_crash_log")
+        #expect(logData["submissionID"] as? String == "report-1")
+        #expect(logData["logText"] as? String == "Process: Example\nThread 0 \u{07}")
+        #expect(missingLog.exitCode == 0)
+        #expect(missingLog.standardOutput == "No crash log available.")
+
+        let lists = await provider.crashes.listRequests
+        let details = await provider.crashes.detailRequests
+        let logs = await provider.crashes.logRequests
+        #expect(lists.map(\.accountID) == ["crash-account"])
+        #expect(lists.map(\.appID) == ["crash-app"])
+        #expect(lists.map(\.pagination) == [.init(cursor: "current", limit: 2)])
+        #expect(details.map(\.accountID) == ["crash-account"])
+        #expect(details.map(\.appID) == ["crash-app"])
+        #expect(details.map(\.submissionID) == ["report-1"])
+        #expect(logs.map(\.accountID) == Array(repeating: "crash-account", count: 3))
+        #expect(logs.map(\.appID) == Array(repeating: "crash-app", count: 3))
+        #expect(logs.map(\.submissionID) == ["report-1", "report-1", "report-2"])
+    }
+
+    @Test func crashDetailTextUsesPlaceholdersAndSanitizesTheComment() async {
+        let runner = makeRunner(TestFlightCLIProvider())
+        let result = await runner.run(arguments: [
+            "testflight", "crashes", "get", "--account-id", "crash-account", "--app-id", "crash-app",
+            "--submission-id", "report-1",
+        ])
+
+        #expect(result.exitCode == 0)
+        #expect(result.standardError.isEmpty)
+        #expect(result.standardOutput == """
+        report-1
+        Submitted: -
+        Version: -
+        Build: 42
+        Device: -
+        OS version: -
+        The app quit. �
+        Second line.
+        """)
+    }
+
     @Test func betaGroupReadsRenderTextAndStructuredJSON() async throws {
         let runner = makeRunner(TestFlightCLIProvider())
         let listed = await runner.run(arguments: [
@@ -246,7 +313,34 @@ struct TestFlightCommandTests {
     }
 }
 
+private actor TestFlightCrashStub: TestFlightCrashFeedbackServing {
+    private(set) var listRequests: [ListTestFlightCrashFeedbackInput] = []
+    private(set) var detailRequests: [GetTestFlightCrashFeedbackInput] = []
+    private(set) var logRequests: [GetTestFlightCrashFeedbackInput] = []
+
+    func listSubmissions(accountID: String, appID: String, pagination: PaginationRequest) throws -> TestFlightCrashFeedbackList {
+        listRequests.append(.init(accountID: accountID, appID: appID, pagination: pagination))
+        return try .init(submissions: [.init(id: "report-1")], pagination: .init(limit: pagination.resolvedLimit(), total: 3, nextCursor: "next-crash"))
+    }
+
+    func getSubmission(accountID: String, appID: String, submissionID: String) -> TestFlightCrashFeedback {
+        detailRequests.append(.init(accountID: accountID, appID: appID, submissionID: submissionID))
+        return .init(id: submissionID, comment: "The app quit. \u{07}\nSecond line.", buildNumber: "42")
+    }
+
+    func getCrashLog(accountID: String, appID: String, submissionID: String) -> String? {
+        logRequests.append(.init(accountID: accountID, appID: appID, submissionID: submissionID))
+        return submissionID == "report-1" ? "Process: Example\nThread 0 \u{07}" : nil
+    }
+}
+
 private actor TestFlightCLIProvider: AutomationDataProviding, TestFlightScreenshotFeedbackServing {
+    nonisolated let crashes = TestFlightCrashStub()
+
+    nonisolated func testFlightCrashFeedback() -> any TestFlightCrashFeedbackServing {
+        crashes
+    }
+
     private let base = MockAutomationDataProvider()
     private var buildTesters = ["tester-1"]
     private var buildGroups: [String] = []

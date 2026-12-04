@@ -100,6 +100,14 @@ public struct CLIParser: Sendable {
             RootCommand.helpMessage(for: TestFlightFeedbackListCommand.self)
         case ["testflight", "feedback", "get"]:
             RootCommand.helpMessage(for: TestFlightFeedbackGetCommand.self)
+        case ["testflight", "crashes"]:
+            RootCommand.helpMessage(for: TestFlightCrashesCommand.self)
+        case ["testflight", "crashes", "list"]:
+            RootCommand.helpMessage(for: TestFlightCrashesListCommand.self)
+        case ["testflight", "crashes", "get"]:
+            RootCommand.helpMessage(for: TestFlightCrashesGetCommand.self)
+        case ["testflight", "crashes", "log"]:
+            RootCommand.helpMessage(for: TestFlightCrashesLogCommand.self)
         case ["xcodeCloud"]:
             RootCommand.helpMessage(for: XcodeCloudCommand.self)
         case ["xcodeCloud", "listWorkflows"]:
