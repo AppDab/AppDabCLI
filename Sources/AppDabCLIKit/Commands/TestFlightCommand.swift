@@ -6,8 +6,8 @@ import Foundation
 struct TestFlightCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "testflight",
-        abstract: "Read TestFlight screenshot feedback.",
-        subcommands: [TestFlightFeedbackCommand.self],
+        abstract: "Read TestFlight screenshot and crash feedback.",
+        subcommands: [TestFlightFeedbackCommand.self, TestFlightCrashesCommand.self],
     )
 }
 

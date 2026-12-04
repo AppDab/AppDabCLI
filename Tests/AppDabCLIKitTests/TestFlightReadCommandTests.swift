@@ -35,6 +35,14 @@ struct TestFlightReadCommandTests {
         #expect(try parser.parse(arguments + ["--app-id", "app"]).actionID == .listTestFlightScreenshotFeedback)
     }
 
+    @Test(arguments: ["get", "log"])
+    func crashDetailsRequireAnAppID(command: String) throws {
+        let arguments = ["testflight", "crashes", command, "--account-id", "account", "--submission-id", "report"]
+        #expect(throws: CLIUsageError.self) { try CLIParser().parse(arguments) }
+        let invocation = try CLIParser().parse(arguments + ["--app-id", "app"])
+        #expect(invocation.actionID == (command == "get" ? .getTestFlightCrashFeedback : .getTestFlightCrashLog))
+    }
+
     @Test func existingBuildListAcceptsVersionSort() throws {
         let parser = CLIParser()
         let options = ["--account-id", "account", "--app-id", "app"]
