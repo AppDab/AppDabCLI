@@ -136,6 +136,27 @@ struct TestFlightCommandTests {
         #expect(logs.map(\.submissionID) == ["report-1", "report-1", "report-2"])
     }
 
+    @Test func crashDetailTextUsesPlaceholdersAndSanitizesTheComment() async {
+        let runner = makeRunner(TestFlightCLIProvider())
+        let result = await runner.run(arguments: [
+            "testflight", "crashes", "get", "--account-id", "crash-account", "--app-id", "crash-app",
+            "--submission-id", "report-1",
+        ])
+
+        #expect(result.exitCode == 0)
+        #expect(result.standardError.isEmpty)
+        #expect(result.standardOutput == """
+        report-1
+        Submitted: -
+        Version: -
+        Build: 42
+        Device: -
+        OS version: -
+        The app quit. �
+        Second line.
+        """)
+    }
+
     @Test func betaGroupReadsRenderTextAndStructuredJSON() async throws {
         let runner = makeRunner(TestFlightCLIProvider())
         let listed = await runner.run(arguments: [
@@ -304,7 +325,7 @@ private actor TestFlightCrashStub: TestFlightCrashFeedbackServing {
 
     func getSubmission(accountID: String, appID: String, submissionID: String) -> TestFlightCrashFeedback {
         detailRequests.append(.init(accountID: accountID, appID: appID, submissionID: submissionID))
-        return .init(id: submissionID, comment: "The app quit.", buildNumber: "42")
+        return .init(id: submissionID, comment: "The app quit. \u{07}\nSecond line.", buildNumber: "42")
     }
 
     func getCrashLog(accountID: String, appID: String, submissionID: String) -> String? {
