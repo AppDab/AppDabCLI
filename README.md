@@ -72,7 +72,7 @@ Install or update `dab`, replace the command pointing into `AppDab.app/Contents/
 
 ## Build and test
 
-Requires macOS 15 or later and a Swift 6.1 or later toolchain. Run these commands from the repository root:
+Requires macOS 15 or later and a Swift 6.2.3 or later toolchain. Run these commands from the repository root:
 
 ```sh
 swift build

@@ -13,10 +13,12 @@ struct AppDabMCPServerTests {
         let connection = try await makeConnection()
 
         #expect(connection.initializeResult.protocolVersion == "2025-11-25")
-        #expect(connection.initializeResult.serverInfo.name == "AppDabMCP")
-        #expect(connection.initializeResult.serverInfo.version == "test-version")
+        #expect(connection.initializeResult.serverInfo?.name == "AppDabMCP")
+        #expect(connection.initializeResult.serverInfo?.version == "test-version")
 
-        let (tools, nextCursor) = try await connection.client.listTools()
+        let list = try await connection.client.listTools()
+        let tools = list.tools
+        let nextCursor = list.nextCursor
         let expectedNames = AutomationRegistry.standard.descriptors.map(\.id.rawValue)
 
         #expect(tools.map(\.name) == expectedNames)
@@ -118,6 +120,25 @@ struct AppDabMCPServerTests {
         await connection.close()
     }
 
+    @Test func supportsStatelessProtocolDiscoveryAndCalls() async throws {
+        let connection = try await makeConnection(protocolMode: .stateless(version: "2026-07-28"))
+        do {
+            #expect(connection.initializeResult.isStateless)
+            #expect(connection.initializeResult.protocolVersion == "2026-07-28")
+            #expect(connection.initializeResult.serverInfo?.name == "AppDabMCP")
+            let tools = try await connection.client.listTools().tools
+            #expect(tools.map(\.name) == AutomationRegistry.standard.descriptors.map(\.id.rawValue))
+            let result = try await connection.callTool(name: "list_accounts")
+            #expect(!result.isError)
+            let accounts = result.structuredContent?.objectValue?["data"]?.objectValue?["accounts"]?.arrayValue
+            #expect(accounts?.first?.objectValue?["accountID"] == .string("account-1"))
+        } catch {
+            await connection.close()
+            throw error
+        }
+        await connection.close()
+    }
+
     @Test func acceptsCodexObjectValuedExperimentalCapabilities() async throws {
         // Codex advertises this capability during session startup, while inventory
         // discovery may omit it. Both connections must be able to initialize.
@@ -133,8 +154,8 @@ struct AppDabMCPServerTests {
         )
         let connection = try await makeConnection(clientCapabilities: capabilities)
         do {
-            #expect(connection.initializeResult.serverInfo.name == "AppDabMCP")
-            let (tools, _) = try await connection.client.listTools()
+            #expect(connection.initializeResult.serverInfo?.name == "AppDabMCP")
+            let tools = try await connection.client.listTools().tools
             #expect(tools.contains { $0.name == "list_accounts" })
             let result = try await connection.callTool(name: "list_accounts")
             #expect(result.isError != true)
@@ -154,7 +175,7 @@ struct AppDabMCPServerTests {
         let envelope = result.structuredContent?.objectValue
         let accounts = envelope?["data"]?.objectValue?["accounts"]?.arrayValue
 
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         #expect(envelope?["action"] == .string("list_accounts"))
         #expect(envelope?["summary"] == .string("Found 1 accounts."))
         #expect(accounts?.first?.objectValue?["accountID"] == .string("account-1"))
@@ -172,7 +193,7 @@ struct AppDabMCPServerTests {
         )
         let account = result.structuredContent?.objectValue?["data"]?.objectValue?["account"]?.objectValue
 
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         #expect(account?["accountID"] == .string("account-1"))
 
         await connection.close()
@@ -228,7 +249,7 @@ struct AppDabMCPServerTests {
         )
         let data = result.structuredContent?.objectValue?["data"]?.objectValue
 
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         #expect(data?["appID"] == .string("app-1"))
         #expect(data?["builds"]?.arrayValue?.first?.objectValue?["buildID"] == .string("build-1"))
         #expect(try textEnvelope(result) == result.structuredContent)
@@ -248,7 +269,7 @@ struct AppDabMCPServerTests {
         )
         let build = result.structuredContent?.objectValue?["data"]?.objectValue?["build"]?.objectValue
 
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         #expect(build?["buildID"] == .string("build-1"))
         #expect(try textEnvelope(result) == result.structuredContent)
 
@@ -257,7 +278,7 @@ struct AppDabMCPServerTests {
 
     @Test func discoversAndCallsXcodeCloudReadTools() async throws {
         let connection = try await makeConnection(dataProvider: XcodeCloudDataProvider())
-        let (tools, _) = try await connection.client.listTools()
+        let tools = try await connection.client.listTools().tools
         let reads: [(AutomationActionID, String, String, String)] = [
             (.listXcodeCloudWorkflows, "appID", "app-1", "workflows"),
             (.getXcodeCloudWorkflow, "workflowID", "workflow-1", "workflow"),
@@ -271,7 +292,7 @@ struct AppDabMCPServerTests {
                 name: tool.name,
                 arguments: ["accountID": .string("account-1"), inputKey: .string(inputValue)],
             )
-            #expect(result.isError == nil)
+            #expect(result.isError == false)
             #expect(result.structuredContent?.objectValue?["data"]?.objectValue?[outputKey] != nil)
             #expect(try textEnvelope(result) == result.structuredContent)
         }
@@ -282,7 +303,7 @@ struct AppDabMCPServerTests {
     @Test func startsXcodeCloudBuildThroughTheDirectWriteTool() async throws {
         let provider = XcodeCloudDataProvider()
         let connection = try await makeConnection(dataProvider: provider)
-        let (tools, _) = try await connection.client.listTools()
+        let tools = try await connection.client.listTools().tools
         let tool = try #require(tools.first { $0.name == "start_xcode_cloud_build" })
 
         #expect(tool.annotations.readOnlyHint == false)
@@ -311,7 +332,7 @@ struct AppDabMCPServerTests {
         #expect(await provider.startRequests.isEmpty)
 
         let result = try await connection.callTool(name: tool.name, arguments: arguments)
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         let envelope = result.structuredContent?.objectValue
         #expect(envelope?["data"]?.objectValue?["buildRun"]?.objectValue?["buildRunID"] == .string("run-1"))
         #expect(envelope?["plan"] == nil)
@@ -342,7 +363,7 @@ struct AppDabMCPServerTests {
         ])
         let connection = try await makeConnection(registry: registry)
 
-        let (tools, _) = try await connection.client.listTools()
+        let tools = try await connection.client.listTools().tools
         let executionSchema = tools.first?.inputSchema.objectValue?["properties"]?
             .objectValue?["_execution"]
         let previewDataSchema = tools.first?.outputSchema?.objectValue?["oneOf"]?.arrayValue?
@@ -380,8 +401,8 @@ struct AppDabMCPServerTests {
             ]) { _, new in new },
         )
 
-        #expect(preview.isError == nil)
-        #expect(commit.isError == nil)
+        #expect(preview.isError == false)
+        #expect(commit.isError == false)
         #expect(commit.structuredContent?.objectValue?["receipt"] != nil)
         #expect(try textEnvelope(preview) == preview.structuredContent)
         #expect(try textEnvelope(commit) == commit.structuredContent)
@@ -415,7 +436,7 @@ struct AppDabMCPServerTests {
         )
 
         let plan = result.structuredContent?.objectValue?["plan"]?.objectValue
-        #expect(result.isError == nil)
+        #expect(result.isError == false)
         #expect(plan?["actionID"] == .string("create_app_version"))
         #expect(plan?["redactedSummary"] == .string("Create version 2.0 for iOS on AppDab."))
 
@@ -507,6 +528,7 @@ struct AppDabMCPServerTests {
         dataProvider: any AutomationDataProviding = MockAutomationDataProvider(),
         registry: AutomationRegistry = .standard,
         clientCapabilities: Client.Capabilities = .init(),
+        protocolMode: Client.ProtocolMode = .handshake,
         databaseURL: URL? = nil,
     ) async throws -> MCPTestConnection {
         let store = AutomationSQLiteAuditStore(
@@ -521,8 +543,13 @@ struct AppDabMCPServerTests {
         )
         let appDabServer = MCPServer(executor: executor, registry: registry, version: "test-version")
         let server = await appDabServer.makeServer()
-        let client = Client(name: "AppDabMCPTests", version: "1.0", capabilities: clientCapabilities)
-        let transports = await InMemoryTransport.createConnectedPair()
+        let client = Client(
+            name: "AppDabMCPTests",
+            version: "1.0",
+            capabilities: clientCapabilities,
+            configuration: .init(protocolMode: protocolMode),
+        )
+        let transports = InMemoryTransport.makePair()
 
         try await server.start(transport: transports.server)
         let initializeResult = try await client.connect(transport: transports.client)
@@ -633,17 +660,16 @@ private struct MCPFixtureWriteAction: GuardedAutomationAction {
 private struct MCPTestConnection {
     let server: Server
     let client: Client
-    let initializeResult: Initialize.Result
+    let initializeResult: Client.ConnectionInfo
 
     func callTool(
         name: String,
         arguments: [String: Value] = [:],
     ) async throws -> CallTool.Result {
-        let context: RequestContext<CallTool.Result> = try await client.callTool(
+        try await client.callTool(
             name: name,
             arguments: arguments,
         )
-        return try await context.value
     }
 
     func close() async {

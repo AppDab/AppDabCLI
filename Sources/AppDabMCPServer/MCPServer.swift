@@ -29,10 +29,10 @@ public final class MCPServer: Sendable {
         let tools = registry.descriptors.map { descriptor in
             Self.tool(for: descriptor, directWrite: registry.supportsDirectWriteExecution(for: descriptor.id))
         }
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: tools)
         }
-        await server.withMethodHandler(CallTool.self) { [executor] request in
+        await server.setHandler(for: CallTool.self) { [executor] request, _ in
             await Self.callTool(
                 request,
                 executor: executor,
@@ -45,16 +45,16 @@ public final class MCPServer: Sendable {
     public func runStdio() async throws {
         let server = await makeServer()
         try await server.start(transport: StdioTransport())
-        await server.waitUntilCompleted()
+        try await server.waitUntilFinished()
     }
 
     private static func tool(for descriptor: AutomationActionDescriptor, directWrite: Bool) -> Tool {
         let guardedWrite = descriptor.safety == .write && !directWrite
         return Tool(
             name: descriptor.id.rawValue,
-            title: descriptor.title,
             description: descriptor.description,
             inputSchema: inputSchema(for: descriptor, guardedWrite: guardedWrite),
+            title: descriptor.title,
             annotations: annotations(for: descriptor.safety, directWrite: directWrite),
             outputSchema: responseEnvelopeSchema(
                 dataSchema: descriptor.outputSchema,
@@ -232,7 +232,7 @@ public final class MCPServer: Sendable {
                 )
             }
             let executionContext = try executionContext(from: execution)
-            let arguments = try automationArguments(from: rawArguments)
+            let arguments = automationArguments(from: rawArguments)
             let response = try await executor.execute(.init(
                 actionID: descriptor.id,
                 arguments: arguments,
@@ -240,7 +240,7 @@ public final class MCPServer: Sendable {
             ))
             let envelope = response.envelope
             return try CallTool.Result(
-                content: [.text(text: serializedEnvelope(envelope), annotations: nil, _meta: nil)],
+                content: [.text(serializedEnvelope(envelope))],
                 structuredContent: Optional.some(mcpValue(envelope)),
             )
         } catch {
@@ -337,7 +337,7 @@ public final class MCPServer: Sendable {
             ]),
         ])
         return CallTool.Result(
-            content: [.text(text: (try? serializedEnvelope(envelope)) ?? message, annotations: nil, _meta: nil)],
+            content: [.text((try? serializedEnvelope(envelope)) ?? message)],
             structuredContent: Optional.some(mcpValue(envelope)),
             isError: true,
         )
@@ -351,11 +351,11 @@ public final class MCPServer: Sendable {
 
     private static func automationArguments(
         from arguments: [String: Value],
-    ) throws -> [String: AutomationValue] {
-        try arguments.mapValues(automationValue(from:))
+    ) -> [String: AutomationValue] {
+        arguments.mapValues(automationValue(from:))
     }
 
-    private static func automationValue(from value: Value) throws -> AutomationValue {
+    private static func automationValue(from value: Value) -> AutomationValue {
         switch value {
         case .null:
             .null
@@ -368,11 +368,9 @@ public final class MCPServer: Sendable {
         case let .string(value):
             .string(value)
         case let .array(values):
-            try .array(values.map(automationValue(from:)))
+            .array(values.map(automationValue(from:)))
         case let .object(values):
-            try .object(values.mapValues(automationValue(from:)))
-        case .data:
-            throw MCPError.unsupportedBinaryArgument
+            .object(values.mapValues(automationValue(from:)))
         }
     }
 
