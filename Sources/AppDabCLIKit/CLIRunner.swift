@@ -8,6 +8,7 @@ public final class CLIRunner: Sendable {
     private let outputCapabilities: CLIOutputCapabilities
     private let interaction: (any CLIInteraction)?
     private let makeIdempotencyKey: @Sendable () -> String
+    private let serveMCP: (@Sendable () async throws -> Void)?
 
     public init(
         parser: CLIParser = .init(),
@@ -15,18 +16,23 @@ public final class CLIRunner: Sendable {
         outputCapabilities: CLIOutputCapabilities = .plain,
         interaction: (any CLIInteraction)? = nil,
         makeIdempotencyKey: @escaping @Sendable () -> String = { UUID().uuidString.lowercased() },
+        serveMCP: (@Sendable () async throws -> Void)? = nil,
     ) {
         self.parser = parser
         self.executor = executor
         self.outputCapabilities = outputCapabilities
         self.interaction = interaction
         self.makeIdempotencyKey = makeIdempotencyKey
+        self.serveMCP = serveMCP
     }
 
     public func run(arguments: [String]) async -> CLIResult {
         let invocation: CLIInvocation
         do {
-            invocation = try parser.parse(arguments)
+            switch try parser.parseCommand(arguments) {
+            case let .action(action): invocation = action
+            case .serveMCP: return await runMCPServer()
+            }
         } catch let helpRequest as CLIHelpRequest {
             return .init(exitCode: 0, standardOutput: helpRequest.message)
         } catch let usageError as CLIUsageError {
@@ -53,6 +59,18 @@ public final class CLIRunner: Sendable {
             return renderedResult(response, invocation: invocation, typedResult: typedResult)
         } catch {
             return errorResult(error, invocation: invocation)
+        }
+    }
+
+    private func runMCPServer() async -> CLIResult {
+        guard let serveMCP else {
+            return .init(exitCode: 1, standardError: "MCP server is unavailable.")
+        }
+        do {
+            try await serveMCP()
+            return .init(exitCode: 0)
+        } catch {
+            return .init(exitCode: 1, standardError: "MCP server failed: \(error.localizedDescription)")
         }
     }
 

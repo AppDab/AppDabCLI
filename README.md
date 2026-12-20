@@ -1,6 +1,6 @@
 # dab
 
-`dab` is the command line interface for App Store Connect automation built on AppDabKit.
+`dab` is the command-line interface and MCP server for App Store Connect automation, built on AppDabKit.
 
 Contributors adding a CLI command for an AppDabKit action should follow [Adding a Typed CLI Command](Documentation/AddingCLICommand.md). Each CLI command uses named options and a typed action input.
 
@@ -30,6 +30,45 @@ mise use -g 'github:AppDab/AppDabCLI[strip_components=0]@0.0.4'
 ```
 
 Omit `-g` to pin the CLI in a project's `mise.toml`.
+
+## MCP server
+
+The same installation also provides the MCP server over standard input/output:
+
+```sh
+dab mcp serve
+```
+
+Configure your MCP client to **launch** the command (do not run a separate server first). GUI clients may not inherit your shell's `PATH`; use the absolute path printed by `command -v dab` after installing with Homebrew or `mise which dab` for a mise installation, or the absolute path of the signed bundle's `Contents/MacOS/dab` executable. Keep the signed app bundle intact.
+
+For clients with JSON configuration, use:
+
+```json
+{
+  "mcpServers": {
+    "appdab": {
+      "command": "/absolute/path/to/dab",
+      "args": ["mcp", "serve"]
+    }
+  }
+}
+```
+
+For Codex, the corresponding TOML configuration is:
+
+```toml
+[mcp_servers.appdab]
+command = "/absolute/path/to/dab"
+args = ["mcp", "serve"]
+```
+
+After restarting the client, discover the tools and call `list_accounts`. The signed CLI and MCP share AppDab's API keys and use the same audit database. Local paths are resolved by the server on this Mac; pass absolute paths for uploads and downloads. macOS privacy permissions may still be required for protected folders. Remote clients without local process support cannot launch this stdio server.
+
+### Moving from AppDab's embedded MCP beta
+
+Before updating AppDab or switching clients, finish or reconcile any uncertain guarded writes through the old server. The old server used AppDab's app-group audit database; the replacement uses the CLI database. Existing records remain in their original store, and old confirmation fingerprints and idempotency keys are not transferable. Never repeat an uncertain mutation through the new server just because its previous receipt is unavailable.
+
+Install or update `dab`, replace the command pointing into `AppDab.app/Contents/Helpers/AppDabMCP.app` with the configuration above, and restart the MCP client. The tool names and arguments are unchanged. No API key migration is needed for the signed distribution.
 
 ## Build and test
 
@@ -79,7 +118,7 @@ swift run dab reviews get --account-id ACCOUNT_ID --review-id REVIEW_ID
 
 Version list filters (`--platform`, `--state`, `--version`, and `--version-id`) can be repeated. State values use App Store Connect names such as `READY_FOR_DISTRIBUTION`. List output includes a next page command when more results are available.
 
-Mutation previews and audit records are stored in `~/Library/Application Support/AppDabCLI/dab-audit.sqlite`.
+CLI and MCP mutation previews and audit records are stored in `~/Library/Application Support/AppDabCLI/dab-audit.sqlite`.
 
 ## TestFlight builds and feedback
 

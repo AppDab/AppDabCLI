@@ -14,6 +14,7 @@ struct CLIKeychainConfigurationTests {
             "CFBundleIdentifier": "app.AppDab.AppDabCLI",
             "CFBundlePackageType": "APPL",
             "CFBundleExecutable": "dab",
+            "CFBundleShortVersionString": "1.2.3",
             "AppDabSharedKeychain": shared,
         ]
         let plist = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
@@ -28,6 +29,7 @@ struct CLIKeychainConfigurationTests {
         let expected: CLIKeychainConfiguration = shared ? .sharedAppDab : .standalone
         for path in [executable, link, alias] {
             #expect(CLIKeychainConfiguration.configuration(forExecutableAt: path) == expected)
+            #expect(CLIApplicationBundle.version(forExecutableAt: path) == "1.2.3")
         }
         let otherExecutable = executable.deletingLastPathComponent().appendingPathComponent("other")
         try Data().write(to: otherExecutable)
@@ -43,5 +45,6 @@ struct CLIKeychainConfigurationTests {
         let info = try PropertyListSerialization.data(fromPropertyList: ["AppDabSharedKeychain": true], format: .xml, options: 0)
         try info.write(to: root.appendingPathComponent("Info.plist"))
         #expect(CLIKeychainConfiguration.configuration(forExecutableAt: executable) == .standalone)
+        #expect(CLIApplicationBundle.version(forExecutableAt: executable) == "development")
     }
 }

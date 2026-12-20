@@ -36,6 +36,12 @@ scripts/generate_homebrew_cask.sh \
 
 The package command builds both architectures, signs, notarizes, and creates the ZIP and checksum. Use a fresh output directory for each attempt. Keychain verification requires an account configured in AppDab; add `--previous-app /path/to/older/AppDabCLI.app` to check access across versions.
 
+The CLI and MCP server are shipped in the same signed executable; no separate app, signing identity, or entitlement is needed. Verify the signed stdio entry point without using credentials or making remote changes:
+
+```sh
+python3 scripts/test_mcp_stdio.py /tmp/appdab-cli-release/AppDabCLI-1.0.0/AppDabCLI.app/Contents/MacOS/dab --expected-version 1.0.0
+```
+
 ## Build with GitHub Actions
 
 Publishing a GitHub release with a tag such as `v1.0.0` starts **Release**. It builds, signs, and notarizes the CLI, then attaches the ZIP and checksum to that release. After the upload succeeds, the workflow uses the generated cask from the workflow artifact to open a pull request in `AppDab/homebrew-tap`.

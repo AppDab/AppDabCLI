@@ -8,6 +8,7 @@ struct RootCommand: ParsableCommand {
         Text output is the default for people. Use '--format json' for structured automation output.
 
         Examples:
+          dab mcp serve
           dab accounts list
           dab apps list --account-id <account-id>
           dab appVersion list --account-id <account-id> --app-id <app-id>
@@ -19,6 +20,7 @@ struct RootCommand: ParsableCommand {
           dab appVersion create --account-id <account-id> --app-id <app-id> --platform iOS --version 2.0
         """,
         subcommands: [
+            MCPCommand.self,
             ScreenshotsCommand.self,
             AppPreviewsCommand.self,
             AccountsCommand.self,

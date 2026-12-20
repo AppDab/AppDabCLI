@@ -1,5 +1,6 @@
 import AppDabAutomation
 import AppDabCLIKit
+import AppDabMCPServer
 import AppDabServices
 import Darwin
 import Foundation
@@ -11,12 +12,19 @@ struct AppDabCLI {
             standardOutputIsTerminal: isatty(STDOUT_FILENO) == 1,
             standardErrorIsTerminal: isatty(STDERR_FILENO) == 1,
         )
+        let executor = StandaloneAutomationExecutor.make()
         let runner = CLIRunner(
-            executor: StandaloneAutomationExecutor.make(),
+            executor: executor,
             outputCapabilities: outputCapabilities,
             interaction: StandardCLIInteraction(
                 executablePath: CommandLine.arguments.first ?? "dab",
             ),
+            serveMCP: {
+                try await MCPServer(
+                    executor: executor,
+                    version: CLIApplicationBundle.version,
+                ).runStdio()
+            },
         )
         let result = await runner.run(arguments: Array(CommandLine.arguments.dropFirst()))
         if !result.standardOutput.isEmpty {
