@@ -75,7 +75,7 @@ struct VersionMediaCommandTests {
     }
 
     @Test(arguments: ["screenshots", "appPreviews"])
-    func rejectsInvalidMediaOptions(group: String) throws {
+    func rejectsInvalidMediaOptions(group: String) {
         let invalid: [[String]] = [
             ["get"], ["download", "--placement-id", "p1"], ["remove"],
             ["download", "--placement-id", "p1", "--destination", "x", "--preview"],
