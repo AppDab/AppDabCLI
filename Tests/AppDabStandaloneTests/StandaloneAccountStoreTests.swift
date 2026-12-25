@@ -1,3 +1,4 @@
+import AppDabAutomation
 @testable import AppDabStandalone
 import ConnectAccounts
 import ConnectKeychain
@@ -67,6 +68,28 @@ struct StandaloneAccountStoreTests {
         let nextInvocation = StandaloneAccountStore(keychain: keychain)
         #expect(try await nextInvocation.loadAPIKeys() == [apiKey])
         #expect(keychain.listReadCount == initialReadCount + 2)
+    }
+
+    @Test func newRequestExecutorsObserveAccountsAddedAndRemovedExternally() async throws {
+        let keychain = InMemoryKeychain()
+        let makeAccountStore: @Sendable () -> StandaloneAccountStore = {
+            StandaloneAccountStore(keychain: keychain, configuration: .sharedAppDab)
+        }
+        let makeExecutor = StandaloneAutomationExecutor.makeFactory(
+            makeAccountStore: makeAccountStore,
+            auditStore: AutomationSQLiteAuditStore(databaseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        )
+        let first = makeExecutor()
+        #expect(try await first.execute(ListAccountsAction.self, input: .init()).isEmpty)
+
+        let apiKey = try makeAPIKey()
+        try await makeAccountStore().saveAPIKey(apiKey)
+        #expect(try await first.execute(ListAccountsAction.self, input: .init()).isEmpty)
+        let second = makeExecutor()
+        #expect(try await second.execute(ListAccountsAction.self, input: .init()).map(\.accountID) == [apiKey.id])
+
+        _ = try await makeAccountStore().removeAPIKey(accountID: apiKey.id)
+        #expect(try await makeExecutor().execute(ListAccountsAction.self, input: .init()).isEmpty)
     }
 
     private func makeAPIKey() throws -> APIKey {

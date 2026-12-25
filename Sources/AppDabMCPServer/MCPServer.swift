@@ -3,16 +3,16 @@ import Foundation
 import MCP
 
 public final class MCPServer: Sendable {
-    private let executor: Executor
+    private let makeExecutor: @Sendable () -> Executor
     private let registry: AutomationRegistry
     private let version: String
 
     public init(
-        executor: Executor,
+        makeExecutor: @escaping @Sendable () -> Executor,
         registry: AutomationRegistry = .standard,
         version: String,
     ) {
-        self.executor = executor
+        self.makeExecutor = makeExecutor
         self.registry = registry
         self.version = version
     }
@@ -32,10 +32,10 @@ public final class MCPServer: Sendable {
         await server.setHandler(for: ListTools.self) { _, _ in
             ListTools.Result(tools: tools)
         }
-        await server.setHandler(for: CallTool.self) { [executor] request, _ in
+        await server.setHandler(for: CallTool.self) { [makeExecutor] request, _ in
             await Self.callTool(
                 request,
-                executor: executor,
+                makeExecutor: makeExecutor,
                 registry: registry,
             )
         }
@@ -122,7 +122,7 @@ public final class MCPServer: Sendable {
     ) -> Value {
         let responseSchema = envelopeSchema(dataSchema: mcpValue(dataSchema))
         guard guardedWrite else {
-            return .object(["oneOf": .array([responseSchema])])
+            return .object(["type": .string("object"), "oneOf": .array([responseSchema, errorEnvelopeSchema])])
         }
 
         let emptyDataSchema: Value = .object([
@@ -130,11 +130,32 @@ public final class MCPServer: Sendable {
             "maxProperties": .int(0),
         ])
         return .object([
+            "type": .string("object"),
             "oneOf": .array([
                 envelopeSchema(dataSchema: emptyDataSchema, plan: mutationPlanSchema),
                 envelopeSchema(dataSchema: mcpValue(dataSchema), receipt: mutationReceiptSchema),
                 envelopeSchema(dataSchema: emptyDataSchema),
+                errorEnvelopeSchema,
             ]),
+        ])
+    }
+
+    private static var errorEnvelopeSchema: Value {
+        .object([
+            "type": .string("object"),
+            "properties": .object([
+                "error": .object([
+                    "type": .string("object"),
+                    "properties": .object([
+                        "code": .object(["type": .string("string")]),
+                        "message": .object(["type": .string("string")]),
+                    ]),
+                    "required": .array([.string("code"), .string("message")]),
+                    "additionalProperties": .bool(false),
+                ]),
+            ]),
+            "required": .array([.string("error")]),
+            "additionalProperties": .bool(false),
         ])
     }
 
@@ -216,7 +237,7 @@ public final class MCPServer: Sendable {
 
     private static func callTool(
         _ request: CallTool.Parameters,
-        executor: Executor,
+        makeExecutor: @Sendable () -> Executor,
         registry: AutomationRegistry,
     ) async -> CallTool.Result {
         guard let descriptor = registry.descriptor(named: request.name) else {
@@ -233,7 +254,7 @@ public final class MCPServer: Sendable {
             }
             let executionContext = try executionContext(from: execution)
             let arguments = automationArguments(from: rawArguments)
-            let response = try await executor.execute(.init(
+            let response = try await makeExecutor().execute(.init(
                 actionID: descriptor.id,
                 arguments: arguments,
                 executionContext: executionContext,

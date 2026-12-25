@@ -57,6 +57,7 @@ let package = Package(
         ]),
         .testTarget(name: "AppDabStandaloneTests", dependencies: [
             "AppDabStandalone",
+            .product(name: "AppDabAutomation", package: "AppDabKit"),
             .product(name: "ConnectAccounts", package: "AppStoreConnectKit"),
             .product(name: "ConnectKeychain", package: "AppStoreConnectKit"),
         ]),

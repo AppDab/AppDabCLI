@@ -11,7 +11,7 @@ struct AppDabMCP {
         }
         do {
             try await MCPServer(
-                executor: StandaloneAutomationExecutor.make(),
+                makeExecutor: StandaloneAutomationExecutor.makeFactory(),
                 version: StandaloneApplicationBundle.version,
             ).runStdio()
         } catch {

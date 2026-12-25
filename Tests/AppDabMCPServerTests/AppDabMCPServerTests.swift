@@ -5,6 +5,7 @@ import AppDabKitTestSupport
 import AppDabServices
 import Foundation
 import MCP
+import Synchronization
 import Testing
 
 @Suite("MCP server contract")
@@ -27,11 +28,22 @@ struct AppDabMCPServerTests {
             #expect(tools.first(where: { $0.name == descriptor.id.rawValue })?.annotations.readOnlyHint == (descriptor.safety == .read))
         }
         #expect(tools.first(where: { $0.name == "create_app_version" })?.annotations.readOnlyHint == false)
-        #expect(tools.allSatisfy { tool in
-            tool.outputSchema?.objectValue?["oneOf"]?.arrayValue?.contains { alternative in
-                alternative.objectValue?["properties"]?.objectValue?["data"] != nil
-            } == true
-        })
+        for tool in tools {
+            let schema = try #require(tool.outputSchema?.objectValue)
+            #expect(schema["type"] == .string("object"))
+            let alternatives = try #require(schema["oneOf"]?.arrayValue)
+            #expect(alternatives.contains { $0.objectValue?["properties"]?.objectValue?["data"] != nil })
+            let errorEnvelope = try #require(alternatives.first { $0.objectValue?["properties"]?.objectValue?["error"] != nil }?.objectValue)
+            #expect(errorEnvelope["type"] == .string("object"))
+            #expect(errorEnvelope["required"] == .array([.string("error")]))
+            #expect(errorEnvelope["additionalProperties"] == .bool(false))
+            let error = try #require(errorEnvelope["properties"]?.objectValue?["error"]?.objectValue)
+            #expect(error["type"] == .string("object"))
+            #expect(error["required"] == .array([.string("code"), .string("message")]))
+            #expect(error["properties"]?.objectValue?["code"]?.objectValue?["type"] == .string("string"))
+            #expect(error["properties"]?.objectValue?["message"]?.objectValue?["type"] == .string("string"))
+            #expect(error["additionalProperties"] == .bool(false))
+        }
         let reviews = try #require(tools.first { $0.name == "list_customer_reviews" })
         let reviewData = try #require(reviews.outputSchema?.objectValue?["oneOf"]?.arrayValue?.first?
             .objectValue?["properties"]?.objectValue?["data"]?.objectValue)
@@ -199,6 +211,25 @@ struct AppDabMCPServerTests {
         await connection.close()
     }
 
+    @Test func createsFreshExecutorForEachToolCall() async throws {
+        let calls = Mutex(0)
+        let connection = try await makeConnection(makeExecutor: {
+            let returnsEmptyCollections = calls.withLock { count in
+                count += 1
+                return count == 1
+            }
+            return Executor(dataProvider: MockAutomationDataProvider(returnsEmptyCollections: returnsEmptyCollections))
+        })
+        _ = try await connection.client.listTools()
+        #expect(calls.withLock { $0 } == 0)
+        let first = try await connection.callTool(name: "list_accounts")
+        let second = try await connection.callTool(name: "list_accounts")
+        #expect(first.structuredContent?.objectValue?["data"]?.objectValue?["accounts"]?.arrayValue?.isEmpty == true)
+        #expect(second.structuredContent?.objectValue?["data"]?.objectValue?["accounts"]?.arrayValue?.count == 1)
+        #expect(calls.withLock { $0 } == 2)
+        await connection.close()
+    }
+
     @Test func preservesStableDomainErrorsAcrossSDKTransport() async throws {
         let connection = try await makeConnection(
             dataProvider: MockAutomationDataProvider(appError: .accountNotFound("missing")),
@@ -312,7 +343,7 @@ struct AppDabMCPServerTests {
         #expect(inputProperties?["_execution"] == nil)
         #expect(inputProperties?["clean"]?.objectValue?["type"] == .string("boolean"))
         let schemas = try #require(tool.outputSchema?.objectValue?["oneOf"]?.arrayValue)
-        #expect(schemas.count == 1)
+        #expect(schemas.count == 2)
         let properties = schemas.first?.objectValue?["properties"]?.objectValue
         #expect(properties?["data"]?.objectValue?["properties"]?.objectValue?["buildRun"] != nil)
         #expect(properties?["plan"] == nil)
@@ -408,6 +439,7 @@ struct AppDabMCPServerTests {
         #expect(try textEnvelope(commit) == commit.structuredContent)
 
         let outputAlternatives = try #require(tools.first?.outputSchema?.objectValue?["oneOf"]?.arrayValue)
+        #expect(outputAlternatives.count == 4)
         let planSchema = try #require(outputAlternatives.first { alternative in
             alternative.objectValue?["required"]?.arrayValue?.contains(.string("plan")) == true
         }?.objectValue?["properties"]?.objectValue?["plan"]?.objectValue)
@@ -530,18 +562,20 @@ struct AppDabMCPServerTests {
         clientCapabilities: Client.Capabilities = .init(),
         protocolMode: Client.ProtocolMode = .handshake,
         databaseURL: URL? = nil,
+        makeExecutor: (@Sendable () -> Executor)? = nil,
     ) async throws -> MCPTestConnection {
         let store = AutomationSQLiteAuditStore(
             databaseURL: databaseURL ?? FileManager.default.temporaryDirectory
                 .appendingPathComponent("AppDabMCPTests-\(UUID().uuidString)", isDirectory: true)
                 .appendingPathComponent("audit.sqlite"),
         )
-        let executor = Executor(
-            dataProvider: dataProvider,
+        let appDabServer = MCPServer(
+            makeExecutor: makeExecutor ?? {
+                Executor(dataProvider: dataProvider, registry: registry, auditStore: store)
+            },
             registry: registry,
-            auditStore: store,
+            version: "test-version",
         )
-        let appDabServer = MCPServer(executor: executor, registry: registry, version: "test-version")
         let server = await appDabServer.makeServer()
         let client = Client(
             name: "AppDabMCPTests",
