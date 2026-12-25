@@ -62,12 +62,6 @@ command = "/absolute/path/to/dab-mcp"
 
 After restarting the client, discover the tools and call `list_accounts`. The signed CLI and MCP share AppDab's API keys and use the same audit database. Local paths are resolved by the server on this Mac; pass absolute paths for uploads and downloads. macOS privacy permissions may still be required for protected folders. Remote clients without local process support cannot launch this stdio server.
 
-### Moving from AppDab's embedded MCP beta
-
-Before updating AppDab or switching clients, finish or reconcile any uncertain guarded writes through the old server. The old server used AppDab's app-group audit database; the replacement uses the CLI database. Existing records remain in their original store, and old confirmation fingerprints and idempotency keys are not transferable. Never repeat an uncertain mutation through the new server just because its previous receipt is unavailable.
-
-Install or update AppDabCLI, replace the command pointing into `AppDab.app/Contents/Helpers/AppDabMCP.app` with the configuration above, and restart the MCP client. The tool names and arguments are unchanged. No API key migration is needed for the signed distribution.
-
 ## Build and test
 
 Requires macOS 15 or later and a Swift 6.2.3 or later toolchain. Run these commands from the repository root:
