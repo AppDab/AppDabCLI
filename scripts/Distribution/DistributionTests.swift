@@ -11,9 +11,9 @@ func tests() throws {
         do { try body() } catch is Failure { return }
         throw Failure("Expected validation to reject the fixture.")
     }
-    func profile() -> [String: Any] {
+    func profile(identifier: String = bundleID) -> [String: Any] {
         ["ExpirationDate": Date(timeIntervalSince1970: 4_070_908_800), "Platform": ["OSX"], "TeamIdentifier": [team], "ProvisionsAllDevices": true,
-         "Entitlements": ["com.apple.application-identifier": team + "." + bundleID, "keychain-access-groups": [team + ".*"]]]
+         "Entitlements": ["com.apple.application-identifier": team + "." + identifier, "keychain-access-groups": [team + ".*"]]]
     }
     try check("rejects profiles for another app, team, or Keychain group") {
         var wrongTeam = profile()
@@ -26,6 +26,11 @@ func tests() throws {
             value["Entitlements"] = entitlements
             try rejects { try validateProfile(value) }
         }
+    }
+    try check("CLI and MCP profiles must authorize their own bundle identifiers") {
+        try validateProfile(profile(identifier: mcpBundleID), identifier: mcpBundleID)
+        try rejects { try validateProfile(profile(), identifier: mcpBundleID) }
+        try rejects { try validateProfile(profile(identifier: mcpBundleID)) }
     }
     try check("development profiles require explicit local test mode") {
         var value = profile()
@@ -52,7 +57,30 @@ func tests() throws {
         try rejects { _ = try renderCask(version: "1.0.0\"; system(\"bad\")", sha256: String(repeating: "a", count: 64)) }
         try rejects { _ = try renderCask(version: "1.0.0", sha256: "missing") }
         let content = try renderCask(version: "1.2.3", sha256: String(repeating: "a", count: 64))
-        guard content.contains("version \"1.2.3\""), content.contains("Contents/MacOS/dab") else { throw Failure("Missing cask release metadata.") }
+        guard content.contains("version \"1.2.3\""), content.contains("Contents/MacOS/dab\", target: \"dab\""), content.contains(mcpExecutablePath + "\", target: \"dab-mcp\"") else { throw Failure("Missing cask release metadata.") }
+    }
+    try check("stages separate main executables with their own bundle metadata and profiles") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        let binary = root.appendingPathComponent("binary")
+        let profileURL = root.appendingPathComponent("profile")
+        try Data("fixture executable".utf8).write(to: binary)
+        try Data("fixture profile".utf8).write(to: profileURL)
+        let app = root.appendingPathComponent("AppDabCLI.app")
+        let helper = app.appendingPathComponent(mcpBundlePath)
+        try stageBundle(app, binary: binary, executable: "dab", identifier: bundleID, name: "AppDabCLI", version: "1.2.3", profile: profileURL)
+        try stageBundle(helper, binary: binary, executable: "dab-mcp", identifier: mcpBundleID, name: "AppDabMCP", version: "1.2.3", profile: profileURL)
+        for (bundle, identifier, executable) in [(app, bundleID, "dab"), (helper, mcpBundleID, "dab-mcp")] {
+            let info = try plist(Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")))
+            guard info["CFBundleIdentifier"] as? String == identifier, info["CFBundleExecutable"] as? String == executable,
+                  info["CFBundleShortVersionString"] as? String == "1.2.3", info["AppDabSharedKeychain"] as? Bool == true,
+                  files.fileExists(atPath: bundle.appendingPathComponent("Contents/MacOS/" + executable).path),
+                  files.fileExists(atPath: bundle.appendingPathComponent("Contents/embedded.provisionprofile").path)
+            else { throw Failure("Incorrect bundle layout for \(identifier).") }
+        }
+        let archive = root.appendingPathComponent("release.zip")
+        try run(["ditto", "-c", "-k", "--keepParent", app.path, archive.path])
+        try validateArchive(archive)
     }
     try check("archive paths cannot escape the bundle") {
         for path in ["../outside", "/outside", "Other.app/file", "AppDabCLI.app/../outside"] {

@@ -7,6 +7,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "dab", targets: ["AppDabCLI"]),
+        .executable(name: "dab-mcp", targets: ["AppDabMCP"]),
         .library(name: "AppDabCLIKit", targets: ["AppDabCLIKit"]),
     ],
     dependencies: [
@@ -18,7 +19,13 @@ let package = Package(
     targets: [
         .executableTarget(name: "AppDabCLI", dependencies: [
             "AppDabCLIKit",
+            "AppDabStandalone",
+        ]),
+        .executableTarget(name: "AppDabMCP", dependencies: [
             "AppDabMCPServer",
+            "AppDabStandalone",
+        ]),
+        .target(name: "AppDabStandalone", dependencies: [
             .product(name: "AppDabAutomation", package: "AppDabKit"),
             .product(name: "AppDabServices", package: "AppDabKit"),
             .product(name: "ConnectAccounts", package: "AppStoreConnectKit"),
@@ -48,8 +55,8 @@ let package = Package(
             .product(name: "AppDabServices", package: "AppDabKit"),
             .product(name: "AppDabKitTestSupport", package: "AppDabKit"),
         ]),
-        .testTarget(name: "AppDabCLITests", dependencies: [
-            "AppDabCLI",
+        .testTarget(name: "AppDabStandaloneTests", dependencies: [
+            "AppDabStandalone",
             .product(name: "ConnectAccounts", package: "AppStoreConnectKit"),
             .product(name: "ConnectKeychain", package: "AppStoreConnectKit"),
         ]),

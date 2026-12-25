@@ -4,6 +4,9 @@ import Foundation
 // Configuration and process helpers shared by the distribution commands.
 let team = "R7YA4RGA8U"
 let bundleID = "app.AppDab.AppDabCLI"
+let mcpBundleID = bundleID + ".MCP"
+let mcpBundlePath = "Contents/Helpers/AppDabMCP.app"
+let mcpExecutablePath = mcpBundlePath + "/Contents/MacOS/dab-mcp"
 let accessGroup = team + ".app.AppDab.AppDab"
 let files = FileManager.default
 let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

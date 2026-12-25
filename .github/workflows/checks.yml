@@ -10,10 +10,10 @@ jobs:
     steps:
       - name: Check out source code
         uses: actions/checkout@v5
-      - name: Run CLI tests
+      - name: Run CLI and MCP tests
         run: swift test --force-resolved-versions
       - name: Verify the MCP stdio executable
-        run: python3 scripts/test_mcp_stdio.py "$(swift build --show-bin-path)/dab"
+        run: python3 scripts/test_mcp_stdio.py "$(swift build --show-bin-path)/dab-mcp"
       - name: Run release tooling tests
         run: scripts/test_distribution.sh
 

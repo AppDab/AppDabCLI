@@ -16,6 +16,7 @@ func renderCask(version: String, sha256: String) throws -> String {
       depends_on macos: :sequoia
 
       binary "AppDabCLI.app/Contents/MacOS/dab", target: "dab"
+      binary "AppDabCLI.app/\(mcpExecutablePath)", target: "dab-mcp"
     end
 
     """
@@ -35,7 +36,7 @@ func cask(_ options: Options) throws {
     let app = temporary.appendingPathComponent("AppDabCLI.app")
     let info = try plist(Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")))
     guard info["CFBundleShortVersionString"] as? String == version, info["CFBundleIdentifier"] as? String == bundleID, info["AppDabSharedKeychain"] as? Bool == true else { throw Failure("The archive does not contain the expected CLI release.") }
-    try run(["codesign", "--verify", "--deep", "--strict", app.path])
+    try inspectDistribution(app)
     try run(["xcrun", "stapler", "validate", app.path])
     let content = try renderCask(version: version, sha256: checksum(archive))
     try files.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)

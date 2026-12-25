@@ -1,7 +1,7 @@
 import ConnectKeychain
 import Foundation
 
-enum CLIKeychainConfiguration: Sendable {
+enum StandaloneKeychainConfiguration: Sendable {
     case standalone
     case sharedAppDab
 
@@ -13,7 +13,7 @@ enum CLIKeychainConfiguration: Sendable {
     }
 
     static func configuration(forExecutableAt executableURL: URL) -> Self {
-        guard let bundle = CLIApplicationBundle.bundle(forExecutableAt: executableURL) else { return .standalone }
+        guard let bundle = StandaloneApplicationBundle.bundle(forExecutableAt: executableURL) else { return .standalone }
         return bundle.object(forInfoDictionaryKey: "AppDabSharedKeychain") as? Bool == true ? .sharedAppDab : .standalone
     }
 

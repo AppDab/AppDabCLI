@@ -3,22 +3,10 @@ import AppDabServices
 import ArgumentParser
 import Foundation
 
-enum CLIParsedCommand {
-    case action(CLIInvocation)
-    case serveMCP
-}
-
 public struct CLIParser: Sendable {
     public init() {}
 
     public func parse(_ arguments: [String]) throws -> CLIInvocation {
-        switch try parseCommand(arguments) {
-        case let .action(invocation): invocation
-        case .serveMCP: throw CLIUsageError("The MCP server is not an App Store Connect action.")
-        }
-    }
-
-    func parseCommand(_ arguments: [String]) throws -> CLIParsedCommand {
         guard !arguments.isEmpty else {
             throw CLIHelpRequest(RootCommand.helpMessage())
         }
@@ -31,16 +19,10 @@ public struct CLIParser: Sendable {
 
         do {
             let parsedCommand = try RootCommand.parseAsRoot(arguments)
-            if parsedCommand is MCPServeCommand {
-                return .serveMCP
-            }
-            if parsedCommand is MCPCommand {
-                throw CLIHelpRequest(RootCommand.helpMessage(for: MCPCommand.self))
-            }
             guard let command = parsedCommand as? any InvokingCommand else {
                 throw CLIHelpRequest(RootCommand.helpMessage())
             }
-            return .action(command.invocation.withOriginalArguments(arguments))
+            return command.invocation.withOriginalArguments(arguments)
         } catch let helpRequest as CLIHelpRequest {
             throw helpRequest
         } catch let cleanExit as CleanExit {
@@ -52,8 +34,6 @@ public struct CLIParser: Sendable {
 
     private func helpMessage(for commandPath: [String]) -> String {
         switch commandPath {
-        case ["mcp"]: RootCommand.helpMessage(for: MCPCommand.self)
-        case ["mcp", "serve"]: RootCommand.helpMessage(for: MCPServeCommand.self)
         case ["screenshots"]: RootCommand.helpMessage(for: ScreenshotsCommand.self)
         case ["appPreviews"]: RootCommand.helpMessage(for: AppPreviewsCommand.self)
         case ["screenshots", "list"]: RootCommand.helpMessage(for: ScreenshotsListCommand.self)

@@ -1,11 +1,10 @@
 import AppDabAutomation
-import AppDabCLIKit
 import AppDabServices
 import Foundation
 
-enum StandaloneAutomationExecutor {
-    static func make() -> Executor {
-        let accountStore = CLIAccountStore()
+public enum StandaloneAutomationExecutor {
+    public static func make() -> Executor {
+        let accountStore = StandaloneAccountStore()
         let accountProvider = StoredAccountProvider(loadAPIKeys: accountStore.loadAPIKeys)
         let services = LiveServices(accountProvider: accountProvider)
         let dataProvider = ServiceAutomationDataProvider(

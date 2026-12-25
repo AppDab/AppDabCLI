@@ -1,7 +1,7 @@
 import Foundation
 
-enum CLIApplicationBundle {
-    static var version: String {
+public enum StandaloneApplicationBundle {
+    public static var version: String {
         guard let executableURL = Bundle.main.executableURL else { return "development" }
         return version(forExecutableAt: executableURL)
     }

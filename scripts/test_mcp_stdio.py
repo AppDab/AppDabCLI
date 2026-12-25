@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the packaged or source-built dab executable without accessing credentials."""
+"""Exercise the packaged or source-built dab-mcp executable without accessing credentials."""
 
 import argparse
 import json
@@ -7,9 +7,9 @@ import select
 import subprocess
 
 
-def smoke_test(executable, version):
+def smoke_test(executable, version, compare_accounts_with=None):
     with subprocess.Popen(
-        [executable, "mcp", "serve"],
+        [executable],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -41,6 +41,22 @@ def smoke_test(executable, version):
             send({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
             tools = {tool["name"] for tool in reply(2)["tools"]}
             assert {"list_accounts", "list_apps", "upload_screenshot", "download_screenshot"} <= tools, tools
+            if compare_accounts_with:
+                cli = subprocess.run(
+                    [compare_accounts_with, "accounts", "list", "--format", "json"],
+                    capture_output=True, check=True, timeout=30,
+                )
+                cli_ids = {a["accountID"] for a in json.loads(cli.stdout)["data"]["accounts"]}
+                send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {
+                    "name": "list_accounts", "arguments": {},
+                }})
+                response = reply(3)
+                if response.get("isError"):
+                    raise RuntimeError("MCP account lookup failed")
+                mcp_ids = {a["accountID"] for a in response["structuredContent"]["data"]["accounts"]}
+                if cli_ids != mcp_ids:
+                    raise RuntimeError("CLI and MCP see different accounts")
+                print(f"CLI and MCP share {len(cli_ids)} accounts.")
             process.stdin.close()
             process.stdin = None
             stdout, stderr = process.communicate(timeout=10)
@@ -57,5 +73,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("executable")
     parser.add_argument("--expected-version")
+    parser.add_argument("--compare-accounts-with", help="Read and compare account IDs without printing them")
     args = parser.parse_args()
-    smoke_test(args.executable, args.expected_version)
+    smoke_test(args.executable, args.expected_version, args.compare_accounts_with)

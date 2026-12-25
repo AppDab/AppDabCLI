@@ -11,13 +11,18 @@ func accountIDs(_ executable: URL) throws -> Set<String> {
 
 func verify(_ options: Options) throws {
     let app = options.url("--app")
-    try inspect(app)
+    try inspectDistribution(app)
     let root = try temporaryDirectory()
     defer { try? files.removeItem(at: root) }
     let link = root.appendingPathComponent("dab")
     try files.createSymbolicLink(at: link, withDestinationURL: app.appendingPathComponent("Contents/MacOS/dab"))
     let identifiers = try accountIDs(link)
     guard options.flags.contains("--allow-empty") || !identifiers.isEmpty else { throw Failure("No shared accounts found. Configure an account in AppDab before verifying sharing.") }
+    let mcpLink = root.appendingPathComponent("dab-mcp")
+    try files.createSymbolicLink(at: mcpLink, withDestinationURL: app.appendingPathComponent(mcpExecutablePath))
+    let info = try plist(Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")))
+    guard let version = info["CFBundleShortVersionString"] as? String else { throw Failure("Missing release version.") }
+    try run(["python3", repo.appendingPathComponent("scripts/test_mcp_stdio.py").path, mcpLink.path, "--expected-version", version, "--compare-accounts-with", link.path])
     if options.values["--previous-app"] != nil {
         let previous = options.url("--previous-app")
         try inspect(previous)
@@ -25,7 +30,7 @@ func verify(_ options: Options) throws {
         try files.createSymbolicLink(at: link, withDestinationURL: previous.appendingPathComponent("Contents/MacOS/dab"))
         guard try accountIDs(link) == identifiers else { throw Failure("Shared accounts changed between package versions.") }
     }
-    print("PASS: signed unsandboxed CLI, symlink invocation, shared account count \(identifiers.count).")
+    print("PASS: signed unsandboxed CLI and MCP, symlink invocation, shared account count \(identifiers.count).")
     if options.values["--previous-app"] != nil {
         print("PASS: shared accounts remain available across package versions.")
     }

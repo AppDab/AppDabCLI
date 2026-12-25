@@ -5,6 +5,15 @@ import Foundation
 import Testing
 
 struct CLIIntegrationTests {
+    @Test func cliDoesNotExposeTheMCPServer() async {
+        let runner = CLIRunner(executor: Executor(dataProvider: MockAutomationDataProvider()))
+        let help = await runner.run(arguments: ["--help"])
+        #expect(help.exitCode == 0)
+        #expect(!help.standardOutput.contains("mcp"))
+        let result = await runner.run(arguments: ["mcp", "serve"])
+        #expect(result.exitCode != 0)
+    }
+
     @Test func resolvedCLIExecutesAgainstTheAppsKit() async throws {
         let runner = CLIRunner(executor: Executor(dataProvider: MockAutomationDataProvider()))
         let result = await runner.run(arguments: ["accounts", "list", "--format", "json"])
