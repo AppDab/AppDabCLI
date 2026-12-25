@@ -2,7 +2,12 @@ import Foundation
 
 func accountIDs(_ executable: URL) throws -> Set<String> {
     let result = try run([executable.path, "accounts", "list", "--format", "json"], capture: true, timeout: 30)
-    guard let response = try JSONSerialization.jsonObject(with: result.output) as? [String: Any], let data = response["data"] as? [String: Any], let accounts = data["accounts"] as? [[String: Any]] else { throw Failure("Unexpected account lookup response.") }
+    guard let response = try JSONSerialization.jsonObject(with: result.output) as? [String: Any] else { throw Failure("Unexpected account lookup response.") }
+    return try accountIDs(in: response)
+}
+
+func accountIDs(in response: [String: Any]) throws -> Set<String> {
+    guard let data = response["data"] as? [String: Any], let accounts = data["accounts"] as? [[String: Any]] else { throw Failure("Unexpected account lookup response.") }
     return try Set(accounts.map { account in
         guard let id = account["accountID"] as? String else { throw Failure("Missing account identifier.") }
         return id
@@ -22,7 +27,7 @@ func verify(_ options: Options) throws {
     try files.createSymbolicLink(at: mcpLink, withDestinationURL: app.appendingPathComponent(mcpExecutablePath))
     let info = try plist(Data(contentsOf: app.appendingPathComponent("Contents/Info.plist")))
     guard let version = info["CFBundleShortVersionString"] as? String else { throw Failure("Missing release version.") }
-    try run(["python3", repo.appendingPathComponent("scripts/test_mcp_stdio.py").path, mcpLink.path, "--expected-version", version, "--compare-accounts-with", link.path])
+    try verifyMCP(mcpLink, expectedVersion: version, expectedAccountIDs: identifiers)
     if options.values["--previous-app"] != nil {
         let previous = options.url("--previous-app")
         try inspect(previous)

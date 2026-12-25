@@ -45,7 +45,7 @@ The package command builds both architectures, signs, notarizes, and creates the
 The CLI and MCP are separate executables in one notarized distribution. The MCP helper is signed first, then the outer app. The Keychain verification above compares account IDs through both signed executables without printing them. To verify only the signed stdio entry point without reading credentials or making remote changes:
 
 ```sh
-python3 scripts/test_mcp_stdio.py /tmp/appdab-cli-release/AppDabCLI-1.0.0/AppDabCLI.app/Contents/Helpers/AppDabMCP.app/Contents/MacOS/dab-mcp --expected-version 1.0.0
+scripts/test_mcp_stdio.sh --executable /tmp/appdab-cli-release/AppDabCLI-1.0.0/AppDabCLI.app/Contents/Helpers/AppDabMCP.app/Contents/MacOS/dab-mcp --expected-version 1.0.0
 ```
 
 ## Build with GitHub Actions

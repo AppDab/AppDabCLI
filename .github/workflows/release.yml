@@ -93,7 +93,7 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          python3 scripts/test_mcp_stdio.py "$RUNNER_TEMP/release/AppDabCLI-$VERSION/AppDabCLI.app/Contents/Helpers/AppDabMCP.app/Contents/MacOS/dab-mcp" --expected-version "$VERSION"
+          scripts/test_mcp_stdio.sh --executable "$RUNNER_TEMP/release/AppDabCLI-$VERSION/AppDabCLI.app/Contents/Helpers/AppDabMCP.app/Contents/MacOS/dab-mcp" --expected-version "$VERSION"
       - name: Generate Homebrew cask
         env:
           VERSION: ${{ steps.version.outputs.version }}

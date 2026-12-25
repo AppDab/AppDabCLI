@@ -13,7 +13,7 @@ jobs:
       - name: Run CLI and MCP tests
         run: swift test --force-resolved-versions
       - name: Verify the MCP stdio executable
-        run: python3 scripts/test_mcp_stdio.py "$(swift build --show-bin-path)/dab-mcp"
+        run: scripts/test_mcp_stdio.sh --executable "$(swift build --show-bin-path)/dab-mcp"
       - name: Run release tooling tests
         run: scripts/test_distribution.sh
 

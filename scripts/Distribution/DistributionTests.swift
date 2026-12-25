@@ -82,6 +82,36 @@ func tests() throws {
         try run(["ditto", "-c", "-k", "--keepParent", app.path, archive.path])
         try validateArchive(archive)
     }
+    try check("MCP verification checks protocol, version, inventory, account IDs, and clean stdout") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        func fixture(extraOutput: Bool = false) throws -> URL {
+            let script = root.appendingPathComponent(UUID().uuidString)
+            let contents = """
+            #!/bin/sh
+            IFS= read -r line || exit 1
+            printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","serverInfo":{"name":"AppDabMCP","version":"1.2.3"}}}'
+            IFS= read -r line || exit 1
+            IFS= read -r line || exit 1
+            printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"list_accounts"},{"name":"list_apps"},{"name":"upload_screenshot"},{"name":"download_screenshot"}]}}'
+            if IFS= read -r line; then
+                printf '%s\\n' '{"jsonrpc":"2.0","id":3,"result":{"structuredContent":{"data":{"accounts":[{"accountID":"fixture"}]}}}}'
+                IFS= read -r line || true
+            fi
+            \(extraOutput ? "printf '%s\\n' unexpected" : "")
+            """ + "\n"
+            try contents.write(to: script, atomically: true, encoding: .utf8)
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            return script
+        }
+        let executable = try fixture()
+        try verifyMCP(executable, expectedVersion: "1.2.3")
+        try verifyMCP(executable, expectedVersion: "1.2.3", expectedAccountIDs: ["fixture"])
+        try rejects { try verifyMCP(executable, expectedVersion: "2.0.0") }
+        try rejects { try verifyMCP(executable, expectedAccountIDs: ["different"]) }
+        let extra = try fixture(extraOutput: true)
+        try rejects { try verifyMCP(extra) }
+    }
     try check("archive paths cannot escape the bundle") {
         for path in ["../outside", "/outside", "Other.app/file", "AppDabCLI.app/../outside"] {
             try rejects { try validateArchivePath(path) }
