@@ -92,9 +92,9 @@ func stageBundle(_ app: URL, binary: URL, executable: String, identifier: String
     try files.copyItem(at: binary, to: contents.appendingPathComponent("MacOS/" + executable))
     let resources = contents.appendingPathComponent("Resources")
     try files.createDirectory(at: resources, withIntermediateDirectories: true)
+    // Keep resources inside Contents; root-level aliases make the macOS app unsealable.
     for bundle in try files.contentsOfDirectory(at: binary.deletingLastPathComponent(), includingPropertiesForKeys: nil) where bundle.pathExtension == "bundle" {
         try files.copyItem(at: bundle, to: resources.appendingPathComponent(bundle.lastPathComponent))
-        try files.createSymbolicLink(atPath: app.appendingPathComponent(bundle.lastPathComponent).path, withDestinationPath: "Contents/Resources/" + bundle.lastPathComponent)
     }
     var info = try plist(Data(contentsOf: repo.appendingPathComponent("Distribution/Info.plist")))
     info["CFBundleIdentifier"] = identifier

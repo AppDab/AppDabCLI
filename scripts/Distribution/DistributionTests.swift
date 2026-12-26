@@ -82,6 +82,33 @@ func tests() throws {
         try run(["ditto", "-c", "-k", "--keepParent", app.path, archive.path])
         try validateArchive(archive)
     }
+    try check("resource bundles allow strict signing of the CLI and nested MCP app") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        let binary = root.appendingPathComponent("binary")
+        let profileURL = root.appendingPathComponent("profile")
+        try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: binary)
+        try Data("fixture profile".utf8).write(to: profileURL)
+
+        let resource = root.appendingPathComponent("Fixture.bundle")
+        let manifest = resource.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy")
+        try files.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try writePlist(["CFBundleIdentifier": "app.AppDab.ResourceFixture", "CFBundlePackageType": "BNDL"], to: resource.appendingPathComponent("Contents/Info.plist"))
+        try writePlist(["NSPrivacyTracking": false], to: manifest)
+
+        let app = root.appendingPathComponent("AppDabCLI.app")
+        let helper = app.appendingPathComponent(mcpBundlePath)
+        try stageBundle(app, binary: binary, executable: "dab", identifier: bundleID, name: "AppDabCLI", version: "1.2.3", profile: profileURL)
+        try stageBundle(helper, binary: binary, executable: "dab-mcp", identifier: mcpBundleID, name: "AppDabMCP", version: "1.2.3", profile: profileURL)
+        for bundle in [helper, app] {
+            try run(["codesign", "--force", "--sign", "-", "--options", "runtime", bundle.path])
+            try run(["codesign", "--verify", "--strict", bundle.path])
+            guard try files.contentsOfDirectory(atPath: bundle.path) == ["Contents"],
+                  try Data(contentsOf: bundle.appendingPathComponent("Contents/Resources/Fixture.bundle/Contents/Resources/PrivacyInfo.xcprivacy")) == Data(contentsOf: manifest)
+            else { throw Failure("Unexpected app root or missing resource bundle.") }
+        }
+        try run(["codesign", "--verify", "--deep", "--strict", app.path])
+    }
     try check("MCP verification checks protocol, version, inventory, account IDs, and clean stdout") {
         let root = try temporaryDirectory()
         defer { try? files.removeItem(at: root) }

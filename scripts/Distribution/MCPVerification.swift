@@ -42,15 +42,21 @@ func verifyMCP(_ executable: URL, expectedVersion: String? = nil, expectedAccoun
             let timeout = Int32(min(remaining / 1_000_000 + 1, UInt64(Int32.max)))
             var descriptor = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
             let ready = poll(&descriptor, 1, timeout)
-            if ready == 0 { break }
+            if ready == 0 {
+                break
+            }
             if ready < 0 {
-                if errno == EINTR { continue }
+                if errno == EINTR {
+                    continue
+                }
                 throw Failure("Could not read MCP stdout.")
             }
             var bytes = [UInt8](repeating: 0, count: 4096)
             let count = bytes.withUnsafeMutableBytes { read(reader.fileDescriptor, $0.baseAddress, $0.count) }
             if count < 0 {
-                if errno == EINTR { continue }
+                if errno == EINTR {
+                    continue
+                }
                 throw Failure("Could not read MCP stdout.")
             }
             return Data(bytes.prefix(count))
