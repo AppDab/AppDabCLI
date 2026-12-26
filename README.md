@@ -1,6 +1,6 @@
 # dab
 
-`dab` is the command line interface for App Store Connect automation built on AppDabKit.
+AppDabCLI provides `dab` (the command-line interface) and `dab-mcp` (the MCP server) for App Store Connect automation, built on AppDabKit. Both are distributed together.
 
 Contributors adding a CLI command for an AppDabKit action should follow [Adding a Typed CLI Command](Documentation/AddingCLICommand.md). Each CLI command uses named options and a typed action input.
 
@@ -31,14 +31,47 @@ mise use -g 'github:AppDab/AppDabCLI[strip_components=0]@0.0.4'
 
 Omit `-g` to pin the CLI in a project's `mise.toml`.
 
+## MCP server
+
+The same installation also provides the MCP server over standard input/output:
+
+```sh
+dab-mcp
+```
+
+Configure your MCP client to **launch** the command (do not run a separate server first). GUI clients may not inherit your shell's `PATH`; use the absolute path printed by `command -v dab-mcp` after installing with Homebrew. For mise or manual installation, use the absolute path to `AppDabCLI.app/Contents/Helpers/AppDabMCP.app/Contents/MacOS/dab-mcp` inside the installation directory. Keep the signed app bundle intact.
+
+For clients with JSON configuration, use:
+
+```json
+{
+  "mcpServers": {
+    "appdab": {
+      "command": "/absolute/path/to/dab-mcp"
+    }
+  }
+}
+```
+
+For Codex, the corresponding TOML configuration is:
+
+```toml
+[mcp_servers.appdab]
+command = "/absolute/path/to/dab-mcp"
+```
+
+After restarting the client, discover the tools and call `list_accounts`. The signed CLI and MCP share AppDab's API keys and use the same audit database. Local paths are resolved by the server on this Mac; pass absolute paths for uploads and downloads. macOS privacy permissions may still be required for protected folders. Remote clients without local process support cannot launch this stdio server.
+
 ## Build and test
 
-Requires macOS 15 or later and a Swift 6.1 or later toolchain. Run these commands from the repository root:
+Requires macOS 15 or later and a Swift 6.2.3 or later toolchain. Run these commands from the repository root:
 
 ```sh
 swift build
 swift test
 swift run dab --help
+# Configure a local MCP client to launch the built dab-mcp executable:
+swift build --show-bin-path
 ```
 
 The examples below use `dab` for an installed CLI. When running from source, use `swift run dab` instead.
@@ -79,7 +112,7 @@ swift run dab reviews get --account-id ACCOUNT_ID --review-id REVIEW_ID
 
 Version list filters (`--platform`, `--state`, `--version`, and `--version-id`) can be repeated. State values use App Store Connect names such as `READY_FOR_DISTRIBUTION`. List output includes a next page command when more results are available.
 
-Mutation previews and audit records are stored in `~/Library/Application Support/AppDabCLI/dab-audit.sqlite`.
+CLI and MCP mutation previews and audit records are stored in `~/Library/Application Support/AppDabCLI/dab-audit.sqlite`.
 
 ## TestFlight builds and feedback
 

@@ -11,9 +11,9 @@ func tests() throws {
         do { try body() } catch is Failure { return }
         throw Failure("Expected validation to reject the fixture.")
     }
-    func profile() -> [String: Any] {
+    func profile(identifier: String = bundleID) -> [String: Any] {
         ["ExpirationDate": Date(timeIntervalSince1970: 4_070_908_800), "Platform": ["OSX"], "TeamIdentifier": [team], "ProvisionsAllDevices": true,
-         "Entitlements": ["com.apple.application-identifier": team + "." + bundleID, "keychain-access-groups": [team + ".*"]]]
+         "Entitlements": ["com.apple.application-identifier": team + "." + identifier, "keychain-access-groups": [team + ".*"]]]
     }
     try check("rejects profiles for another app, team, or Keychain group") {
         var wrongTeam = profile()
@@ -26,6 +26,11 @@ func tests() throws {
             value["Entitlements"] = entitlements
             try rejects { try validateProfile(value) }
         }
+    }
+    try check("CLI and MCP profiles must authorize their own bundle identifiers") {
+        try validateProfile(profile(identifier: mcpBundleID), identifier: mcpBundleID)
+        try rejects { try validateProfile(profile(), identifier: mcpBundleID) }
+        try rejects { try validateProfile(profile(identifier: mcpBundleID)) }
     }
     try check("development profiles require explicit local test mode") {
         var value = profile()
@@ -52,7 +57,87 @@ func tests() throws {
         try rejects { _ = try renderCask(version: "1.0.0\"; system(\"bad\")", sha256: String(repeating: "a", count: 64)) }
         try rejects { _ = try renderCask(version: "1.0.0", sha256: "missing") }
         let content = try renderCask(version: "1.2.3", sha256: String(repeating: "a", count: 64))
-        guard content.contains("version \"1.2.3\""), content.contains("Contents/MacOS/dab") else { throw Failure("Missing cask release metadata.") }
+        guard content.contains("version \"1.2.3\""), content.contains("Contents/MacOS/dab\", target: \"dab\""), content.contains(mcpExecutablePath + "\", target: \"dab-mcp\"") else { throw Failure("Missing cask release metadata.") }
+    }
+    try check("stages separate main executables with their own bundle metadata and profiles") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        let binary = root.appendingPathComponent("binary")
+        let profileURL = root.appendingPathComponent("profile")
+        try Data("fixture executable".utf8).write(to: binary)
+        try Data("fixture profile".utf8).write(to: profileURL)
+        let app = root.appendingPathComponent("AppDabCLI.app")
+        let helper = app.appendingPathComponent(mcpBundlePath)
+        try stageBundle(app, binary: binary, executable: "dab", identifier: bundleID, name: "AppDabCLI", version: "1.2.3", profile: profileURL)
+        try stageBundle(helper, binary: binary, executable: "dab-mcp", identifier: mcpBundleID, name: "AppDabMCP", version: "1.2.3", profile: profileURL)
+        for (bundle, identifier, executable) in [(app, bundleID, "dab"), (helper, mcpBundleID, "dab-mcp")] {
+            let info = try plist(Data(contentsOf: bundle.appendingPathComponent("Contents/Info.plist")))
+            guard info["CFBundleIdentifier"] as? String == identifier, info["CFBundleExecutable"] as? String == executable,
+                  info["CFBundleShortVersionString"] as? String == "1.2.3", info["AppDabSharedKeychain"] as? Bool == true,
+                  files.fileExists(atPath: bundle.appendingPathComponent("Contents/MacOS/" + executable).path),
+                  files.fileExists(atPath: bundle.appendingPathComponent("Contents/embedded.provisionprofile").path)
+            else { throw Failure("Incorrect bundle layout for \(identifier).") }
+        }
+        let archive = root.appendingPathComponent("release.zip")
+        try run(["ditto", "-c", "-k", "--keepParent", app.path, archive.path])
+        try validateArchive(archive)
+    }
+    try check("resource bundles allow strict signing of the CLI and nested MCP app") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        let binary = root.appendingPathComponent("binary")
+        let profileURL = root.appendingPathComponent("profile")
+        try files.copyItem(at: URL(fileURLWithPath: "/usr/bin/true"), to: binary)
+        try Data("fixture profile".utf8).write(to: profileURL)
+
+        let resource = root.appendingPathComponent("Fixture.bundle")
+        let manifest = resource.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy")
+        try files.createDirectory(at: manifest.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try writePlist(["CFBundleIdentifier": "app.AppDab.ResourceFixture", "CFBundlePackageType": "BNDL"], to: resource.appendingPathComponent("Contents/Info.plist"))
+        try writePlist(["NSPrivacyTracking": false], to: manifest)
+
+        let app = root.appendingPathComponent("AppDabCLI.app")
+        let helper = app.appendingPathComponent(mcpBundlePath)
+        try stageBundle(app, binary: binary, executable: "dab", identifier: bundleID, name: "AppDabCLI", version: "1.2.3", profile: profileURL)
+        try stageBundle(helper, binary: binary, executable: "dab-mcp", identifier: mcpBundleID, name: "AppDabMCP", version: "1.2.3", profile: profileURL)
+        for bundle in [helper, app] {
+            try run(["codesign", "--force", "--sign", "-", "--options", "runtime", bundle.path])
+            try run(["codesign", "--verify", "--strict", bundle.path])
+            guard try files.contentsOfDirectory(atPath: bundle.path) == ["Contents"],
+                  try Data(contentsOf: bundle.appendingPathComponent("Contents/Resources/Fixture.bundle/Contents/Resources/PrivacyInfo.xcprivacy")) == Data(contentsOf: manifest)
+            else { throw Failure("Unexpected app root or missing resource bundle.") }
+        }
+        try run(["codesign", "--verify", "--deep", "--strict", app.path])
+    }
+    try check("MCP verification checks protocol, version, inventory, account IDs, and clean stdout") {
+        let root = try temporaryDirectory()
+        defer { try? files.removeItem(at: root) }
+        func fixture(extraOutput: Bool = false) throws -> URL {
+            let script = root.appendingPathComponent(UUID().uuidString)
+            let contents = """
+            #!/bin/sh
+            IFS= read -r line || exit 1
+            printf '%s\\n' '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-11-25","serverInfo":{"name":"AppDabMCP","version":"1.2.3"}}}'
+            IFS= read -r line || exit 1
+            IFS= read -r line || exit 1
+            printf '%s\\n' '{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"list_accounts"},{"name":"list_apps"},{"name":"upload_screenshot"},{"name":"download_screenshot"}]}}'
+            if IFS= read -r line; then
+                printf '%s\\n' '{"jsonrpc":"2.0","id":3,"result":{"structuredContent":{"data":{"accounts":[{"accountID":"fixture"}]}}}}'
+                IFS= read -r line || true
+            fi
+            \(extraOutput ? "printf '%s\\n' unexpected" : "")
+            """ + "\n"
+            try contents.write(to: script, atomically: true, encoding: .utf8)
+            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: script.path)
+            return script
+        }
+        let executable = try fixture()
+        try verifyMCP(executable, expectedVersion: "1.2.3")
+        try verifyMCP(executable, expectedVersion: "1.2.3", expectedAccountIDs: ["fixture"])
+        try rejects { try verifyMCP(executable, expectedVersion: "2.0.0") }
+        try rejects { try verifyMCP(executable, expectedAccountIDs: ["different"]) }
+        let extra = try fixture(extraOutput: true)
+        try rejects { try verifyMCP(extra) }
     }
     try check("archive paths cannot escape the bundle") {
         for path in ["../outside", "/outside", "Other.app/file", "AppDabCLI.app/../outside"] {

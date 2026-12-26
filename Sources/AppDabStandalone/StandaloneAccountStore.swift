@@ -3,7 +3,7 @@ import ConnectAccounts
 import ConnectKeychain
 import Foundation
 
-enum CLIAccountStoreError: LocalizedError, Equatable {
+enum StandaloneAccountStoreError: LocalizedError, Equatable {
     case accountNotFound(String)
 
     var errorDescription: String? {
@@ -14,12 +14,12 @@ enum CLIAccountStoreError: LocalizedError, Equatable {
     }
 }
 
-final class CLIAccountStore: AutomationAccountStoring, Sendable {
+final class StandaloneAccountStore: AutomationAccountStoring, Sendable {
     private let keychain: any KeychainProtocol
     private let serviceName: String
     @MainActor private var cachedController: APIKeyController?
 
-    init(keychain: (any KeychainProtocol)? = nil, configuration: CLIKeychainConfiguration = .current) {
+    init(keychain: (any KeychainProtocol)? = nil, configuration: StandaloneKeychainConfiguration = .current) {
         self.keychain = keychain ?? configuration.makeKeychain()
         serviceName = configuration.serviceName
     }
@@ -45,7 +45,7 @@ final class CLIAccountStore: AutomationAccountStoring, Sendable {
             try controller.loadAPIKeys()
         }
         guard let apiKey = controller.apiKeys?.first(where: { $0.id == accountID }) else {
-            throw CLIAccountStoreError.accountNotFound(accountID)
+            throw StandaloneAccountStoreError.accountNotFound(accountID)
         }
         try controller.deleteAPIKey(apiKey)
         return apiKey

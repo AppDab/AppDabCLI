@@ -1,4 +1,5 @@
-@testable import AppDabCLI
+import AppDabAutomation
+@testable import AppDabStandalone
 import ConnectAccounts
 import ConnectKeychain
 import CryptoKit
@@ -6,24 +7,24 @@ import Foundation
 import Security
 import Testing
 
-struct CLIAccountStoreTests {
+struct StandaloneAccountStoreTests {
     @Test func signedDistributionUsesAppDabAccountsWithoutMixingStandaloneCredentials() async throws {
         let keychain = InMemoryKeychain()
-        let appStore = CLIAccountStore(keychain: keychain, configuration: .sharedAppDab)
-        let sourceStore = CLIAccountStore(keychain: keychain, configuration: .standalone)
+        let appStore = StandaloneAccountStore(keychain: keychain, configuration: .sharedAppDab)
+        let sourceStore = StandaloneAccountStore(keychain: keychain, configuration: .standalone)
         let apiKey = try makeAPIKey()
         try await appStore.saveAPIKey(apiKey)
         #expect(try await sourceStore.loadAPIKeys().isEmpty)
-        let anotherInvocation = CLIAccountStore(keychain: keychain, configuration: .sharedAppDab)
+        let anotherInvocation = StandaloneAccountStore(keychain: keychain, configuration: .sharedAppDab)
         #expect(try await anotherInvocation.loadAPIKeys() == [apiKey])
         #expect(keychain.servicesWritten == ["AppDab"])
         _ = try await anotherInvocation.removeAPIKey(accountID: apiKey.id)
-        #expect(try await CLIAccountStore(keychain: keychain, configuration: .sharedAppDab).loadAPIKeys().isEmpty)
+        #expect(try await StandaloneAccountStore(keychain: keychain, configuration: .sharedAppDab).loadAPIKeys().isEmpty)
     }
 
     @Test func savesListsAndRemovesStandaloneAccounts() async throws {
         let keychain = InMemoryKeychain()
-        let store = CLIAccountStore(keychain: keychain)
+        let store = StandaloneAccountStore(keychain: keychain)
         let apiKey = try makeAPIKey()
 
         try await store.saveAPIKey(apiKey)
@@ -35,20 +36,20 @@ struct CLIAccountStoreTests {
     }
 
     @Test func removingAnUnknownAccountExplainsWhichAccountWasMissing() async {
-        let store = CLIAccountStore(keychain: InMemoryKeychain())
+        let store = StandaloneAccountStore(keychain: InMemoryKeychain())
 
-        await #expect(throws: CLIAccountStoreError.accountNotFound("missing")) {
+        await #expect(throws: StandaloneAccountStoreError.accountNotFound("missing")) {
             try await store.removeAPIKey(accountID: "missing")
         }
     }
 
     @Test func concurrentCredentialLookupsShareOneKeychainRead() async throws {
         let keychain = InMemoryKeychain()
-        let seedStore = CLIAccountStore(keychain: keychain)
+        let seedStore = StandaloneAccountStore(keychain: keychain)
         let apiKey = try makeAPIKey()
         try await seedStore.saveAPIKey(apiKey)
         let initialReadCount = keychain.listReadCount
-        let store = CLIAccountStore(keychain: keychain)
+        let store = StandaloneAccountStore(keychain: keychain)
         try await withThrowingTaskGroup(of: [APIKey].self) { group in
             for _ in 0 ..< 20 {
                 group.addTask { try await store.loadAPIKeys() }
@@ -64,9 +65,31 @@ struct CLIAccountStoreTests {
         #expect(try await store.loadAPIKeys() == [apiKey])
         #expect(keychain.listReadCount == initialReadCount + 1)
 
-        let nextInvocation = CLIAccountStore(keychain: keychain)
+        let nextInvocation = StandaloneAccountStore(keychain: keychain)
         #expect(try await nextInvocation.loadAPIKeys() == [apiKey])
         #expect(keychain.listReadCount == initialReadCount + 2)
+    }
+
+    @Test func newRequestExecutorsObserveAccountsAddedAndRemovedExternally() async throws {
+        let keychain = InMemoryKeychain()
+        let makeAccountStore: @Sendable () -> StandaloneAccountStore = {
+            StandaloneAccountStore(keychain: keychain, configuration: .sharedAppDab)
+        }
+        let makeExecutor = StandaloneAutomationExecutor.makeFactory(
+            makeAccountStore: makeAccountStore,
+            auditStore: AutomationSQLiteAuditStore(databaseURL: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+        )
+        let first = makeExecutor()
+        #expect(try await first.execute(ListAccountsAction.self, input: .init()).isEmpty)
+
+        let apiKey = try makeAPIKey()
+        try await makeAccountStore().saveAPIKey(apiKey)
+        #expect(try await first.execute(ListAccountsAction.self, input: .init()).isEmpty)
+        let second = makeExecutor()
+        #expect(try await second.execute(ListAccountsAction.self, input: .init()).map(\.accountID) == [apiKey.id])
+
+        _ = try await makeAccountStore().removeAPIKey(accountID: apiKey.id)
+        #expect(try await makeExecutor().execute(ListAccountsAction.self, input: .init()).isEmpty)
     }
 
     private func makeAPIKey() throws -> APIKey {
