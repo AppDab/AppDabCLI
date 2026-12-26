@@ -52,7 +52,7 @@ scripts/test_mcp_stdio.sh --executable /tmp/appdab-cli-release/AppDabCLI-1.0.0/A
 
 Publishing a GitHub release with a tag such as `v1.0.0` starts **Release**. It builds, signs, and notarizes the CLI, then attaches the ZIP and checksum to that release. After the upload succeeds, the workflow uses the generated cask from the workflow artifact to open a pull request in `AppDab/homebrew-tap`.
 
-For a candidate build, run the same workflow manually from the Actions tab with a version such as `1.0.0`. Download the files from the workflow artifacts.
+For a candidate build, run the same workflow manually from the Actions tab with a version such as `1.0.0`. Select `macos-26-intel` if Apple Silicon runners are unavailable; both runner types build universal binaries. Download the files from the workflow artifacts.
 
 Required repository secrets:
 
