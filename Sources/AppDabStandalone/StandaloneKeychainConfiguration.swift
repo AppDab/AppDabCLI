@@ -1,7 +1,7 @@
 import ConnectKeychain
 import Foundation
 
-enum CLIKeychainConfiguration: Sendable {
+enum StandaloneKeychainConfiguration: Sendable {
     case standalone
     case sharedAppDab
 
@@ -13,17 +13,7 @@ enum CLIKeychainConfiguration: Sendable {
     }
 
     static func configuration(forExecutableAt executableURL: URL) -> Self {
-        // Homebrew launches a symlink outside the app bundle. Resolve it before reading signed metadata.
-        let executableURL = executableURL.resolvingSymlinksInPath()
-        let executableDirectory = executableURL.deletingLastPathComponent()
-        let contents = executableDirectory.deletingLastPathComponent()
-        let app = contents.deletingLastPathComponent()
-        guard executableDirectory.lastPathComponent == "MacOS",
-              contents.lastPathComponent == "Contents",
-              app.pathExtension == "app",
-              let bundle = Bundle(url: app),
-              bundle.executableURL?.resolvingSymlinksInPath() == executableURL
-        else { return .standalone }
+        guard let bundle = StandaloneApplicationBundle.bundle(forExecutableAt: executableURL) else { return .standalone }
         return bundle.object(forInfoDictionaryKey: "AppDabSharedKeychain") as? Bool == true ? .sharedAppDab : .standalone
     }
 
